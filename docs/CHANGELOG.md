@@ -5,6 +5,7 @@ All notable changes to the project ([Keep a Changelog](https://keepachangelog.co
 ## [Unreleased]
 
 - UserVoiceShow opens known server voice channels from the profile's Voice row.
+- The standalone UserVoiceShow preview exercises the speaker badge, channel tooltip and click destination with synthetic voice events.
 
 ## [1.3.8] - 2026-12-18
 

@@ -1,0 +1,20 @@
+[package]
+name = "voice-indicator-preview"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+gpui = "=0.2.2"
+phoecord-core = { path = "../../crates/phoecord-core" }
+phoecord-plugins = { path = "../../crates/phoecord-plugins" }
+serde_json = "1"
+
+[dev-dependencies]
+gpui = { version = "=0.2.2", features = ["test-support"] }
+
+[profile.dev]
+debug = 0
+
+[workspace]
