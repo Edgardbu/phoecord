@@ -85,12 +85,7 @@ pub struct Review {
     pub text: String,
 }
 
-/// Where the user is in voice (UserVoiceShow).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Voice {
-    pub channel_id: u64,
-    pub label: String,
-}
+pub use phoecord_plugins::user_voice_show::VoiceLocation as Voice;
 
 /// One permission the user has in the server (PermissionsViewer).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,7 +135,7 @@ pub enum Action {
     OpenUrl(String),
     /// Copy this text (an account with no page to open: its name).
     CopyText(String),
-    OpenChannel(u64),
+    OpenChannel(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -299,15 +294,7 @@ impl Models {
 
     /// Adds to `facts` what the models know about `user`, in the server `facts.guild`.
     pub fn fill(&self, facts: &mut Facts, user: u64) {
-        facts.voice = self.voice.channel_of(user).map(|channel_id| Voice {
-            channel_id,
-            // Empty for a call, which has no server channel to name.
-            label: if self.voice.in_call(user) {
-                String::new()
-            } else {
-                self.voice.label(channel_id)
-            },
-        });
+        facts.voice = self.voice.location_of(user);
         facts.mutual_groups = self
             .groups
             .mutual(user)
@@ -605,7 +592,7 @@ fn voice_rows(voice: Option<&Voice>, ui: Ui<'_>) -> Vec<Row> {
                 }
             ),
             detail: None,
-            action: Some(Action::OpenChannel(v.channel_id)),
+            action: v.channel_url.clone().map(Action::OpenChannel),
         })
         .collect()
 }
@@ -682,8 +669,8 @@ mod tests {
                 "https://cdn.discordapp.com/avatars/1/ab.png?size=4096".into(),
             )],
             voice: Some(Voice {
-                channel_id: 5,
                 label: "Guild / #talk".into(),
+                channel_url: Some("https://discord.com/channels/3/5".into()),
             }),
             platforms: vec![(Platform::Mobile, Status::DoNotDisturb)],
             mutual_groups: vec![Group {
@@ -847,17 +834,21 @@ mod tests {
             models.fill(&mut facts, user);
             facts.voice
         };
-        let expect = |channel_id, label: &str| {
+        let expect = |label: &str, url: Option<&str>| {
             Some(Voice {
-                channel_id,
                 label: label.into(),
+                channel_url: url.map(str::to_owned),
             })
         };
-        assert_eq!(voice(7), expect(5, "Guild / #talk"));
-        assert_eq!(voice(8), expect(40, ""));
+        assert_eq!(
+            voice(7),
+            expect("Guild / #talk", Some("https://discord.com/channels/3/5"))
+        );
+        assert_eq!(voice(8), expect("", None));
         assert_eq!(voice(9), None);
         let rows = voice_rows(voice(8).as_ref(), &|key, _| key.to_string());
         assert_eq!(rows[0].text, "🔊 phoenix-profile-voice-call");
+        assert_eq!(rows[0].action, None);
     }
 
     #[test]
@@ -1041,7 +1032,9 @@ mod tests {
                 vec![row(
                     "🔊 phoenix-profile-voice-in channel=Guild / #talk",
                     None,
-                    Some(Action::OpenChannel(5))
+                    Some(Action::OpenChannel(
+                        "https://discord.com/channels/3/5".into()
+                    ))
                 )],
                 vec![row(
                     "phoenix-profile-platform-mobile",
@@ -1075,7 +1068,13 @@ mod tests {
             section(
                 "Voice",
                 vec![
-                    row("🔊 In #talk", None, Some(Action::OpenChannel(5))),
+                    row(
+                        "🔊 In #talk",
+                        None,
+                        Some(Action::OpenChannel(
+                            "https://discord.com/channels/3/5".into(),
+                        )),
+                    ),
                     row("View", None, link()),
                 ],
             ),

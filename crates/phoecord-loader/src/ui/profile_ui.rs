@@ -163,6 +163,7 @@ pub fn nodes(
             "view_icons" => pictures(user, facts, section, &palette, ctx),
             "show_connections" => connections(user, facts, section, &palette, ctx),
             "global_badges" => badges(user, section, &palette, ctx),
+            "user_voice_show" => voice(user, section, &palette, ctx),
             _ => rows(section, &palette),
         };
         if body.is_empty() {
@@ -326,6 +327,20 @@ fn rows(section: &Section, palette: &Palette) -> Vec<Node> {
     vec![Node::column(4.0, lines)]
 }
 
+fn voice(user: u64, section: &Section, palette: &Palette, ctx: &mut Ctx<'_>) -> Vec<Node> {
+    if ctx.clickable
+        && let Some(row) = section.rows.first()
+        && let Some(Action::OpenChannel(url)) = &row.action
+    {
+        let press = ctx.press(
+            format!("pc-pf-voice-{user}"),
+            ProfileAction::OpenUrl(url.clone()),
+        );
+        return vec![Node::button(row.text.clone(), palette.accent, press)];
+    }
+    rows(section, palette)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,6 +389,38 @@ mod tests {
             actions: Actions::default(),
             menus: false,
         }
+    }
+
+    #[test]
+    fn the_voice_row_opens_known_server_channels_only() {
+        let mut fixture = fixture(false);
+        let state = ProfileState::default();
+        let time = Instant::now();
+        let mut facts = Facts::default();
+        assert!(draw(&mut fixture, &facts, &state, time).is_empty());
+
+        facts.voice = Some(crate::ui::profile::Voice {
+            label: String::new(),
+            channel_url: None,
+        });
+        assert!(
+            draw(&mut fixture, &facts, &state, time)[0]
+                .presses()
+                .is_empty()
+        );
+
+        let url = "https://discord.com/channels/3/5";
+        facts.voice = Some(crate::ui::profile::Voice {
+            label: "Guild / #studio".into(),
+            channel_url: Some(url.into()),
+        });
+        let nodes = draw(&mut fixture, &facts, &state, time);
+        let presses = nodes[0].presses();
+        assert_eq!(presses.len(), 1);
+        assert_eq!(
+            fixture.actions.get(presses[0].key),
+            Some(&ProfileAction::OpenUrl(url.into()))
+        );
     }
 
     fn account(kind: &str, id: &str, name: &str) -> crate::ui::profile::Connection {

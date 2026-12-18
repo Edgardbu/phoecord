@@ -18,8 +18,8 @@
 //! member list's badge after the name (`hooks::member_nodes`) and the DM list's
 //! (`hooks::dm_name`), both from [`Voice::badge_of`]: the client's own voice icons ([`Badge`]).
 //!
-//! Not ported: Vencord's settings (`showInUserProfile`, `showVoiceChannelSectionHeader` and the
-//! rest) and a click that joins or opens the channel. Voice states of servers the proxy has not
+//! A known server voice channel can be opened from the profile's Voice row. The badges by names
+//! are display-only. Voice states of servers the proxy has not
 //! seen a `GUILD_CREATE` for are not listed, nor are people already in a DM call at connect time.
 
 use crate::bounded::Bounded;
@@ -226,7 +226,37 @@ impl State {
 #[derive(Clone, Default)]
 pub struct Voice(Shared<State>);
 
+/// The display label and optional Discord channel link for a user currently in voice.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VoiceLocation {
+    pub label: String,
+    pub channel_url: Option<String>,
+}
+
 impl Voice {
+    /// Resolve the current voice state and its channel together from the same snapshot.
+    pub fn location_of(&self, user: u64) -> Option<VoiceLocation> {
+        let state = self.0.lock();
+        let channel_id = state.voice.channel_of(user)?;
+        let channel = state
+            .guilds
+            .channel(channel_id)
+            .filter(|channel| matches!(channel.kind, 2 | 13));
+        Some(match channel {
+            Some(channel) => VoiceLocation {
+                label: state.channel_label(channel_id),
+                channel_url: Some(format!(
+                    "https://discord.com/channels/{}/{channel_id}",
+                    channel.guild_id
+                )),
+            },
+            None => VoiceLocation {
+                label: String::new(),
+                channel_url: None,
+            },
+        })
+    }
+
     /// The channel `user` is in voice in, if any.
     pub fn channel_of(&self, user: u64) -> Option<u64> {
         self.0.lock().voice.channel_of(user)
@@ -441,6 +471,41 @@ mod tests {
                 .map(|s| vec![("user".to_string(), s.to_string())])
                 .unwrap_or_default(),
         }
+    }
+
+    #[test]
+    fn voice_indicator_and_destination_follow_join_move_and_leave() {
+        let voice = Voice::default();
+        assert!(voice.badge_of(7).is_none());
+        assert_eq!(voice.location_of(7), None);
+        voice.observe(
+            "GUILD_CREATE",
+            &j(r#"{"id":"3","name":"Guild","channels":[
+                {"id":"5","name":"studio","type":2},
+                {"id":"6","name":"lounge","type":2}]}"#),
+        );
+        for (channel, label) in [(5, "Guild / #studio"), (6, "Guild / #lounge")] {
+            voice.observe(
+                "VOICE_STATE_UPDATE",
+                &j(&format!(
+                    r#"{{"guild_id":"3","user_id":"7","channel_id":"{channel}"}}"#
+                )),
+            );
+            assert!(voice.badge_of(7).is_some());
+            assert_eq!(
+                voice.location_of(7),
+                Some(VoiceLocation {
+                    label: label.into(),
+                    channel_url: Some(format!("https://discord.com/channels/3/{channel}")),
+                })
+            );
+        }
+        voice.observe(
+            "VOICE_STATE_UPDATE",
+            &j(r#"{"guild_id":"3","user_id":"7","channel_id":null}"#),
+        );
+        assert!(voice.badge_of(7).is_none());
+        assert_eq!(voice.location_of(7), None);
     }
 
     #[test]
